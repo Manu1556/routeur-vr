@@ -154,6 +154,11 @@ ol.clave .detalle{font-size:14px;color:var(--tinta2)}
 
   <fieldset>
     <legend data-t="destino"></legend>
+    <label class="campo"><span data-t="carrera"></span><select id="carrera" class="campo">
+      <option value="">—</option>
+      <option value="miami">Grand Tack Offshore : Miami Run</option>
+      <option value="rhum">Route du Rhum 2026</option>
+    </select></label>
     <div class="fila">
       <label class="campo"><span data-t="lat"></span><input id="latLl" type="text" autocomplete="off"></label>
       <label class="campo"><span data-t="lon"></span><input id="lonLl" type="text" autocomplete="off"></label>
@@ -565,7 +570,7 @@ const T = {
   vela: ["Vela actual", "Voile actuelle", "Current sail"], nose: ["No sé", "Je ne sais pas", "Don't know"],
   amura: ["Amura (de dónde viene el viento)", "Amure (d'où vient le vent)", "Tack (wind side)"],
   estribor: ["Estribor +", "Tribord +", "Starboard +"], babor: ["Babor −", "Bâbord −", "Port −"],
-  destino: ["Destino", "Destination", "Destination"], via: ["Añadir una marca de paso", "Ajouter une marque de passage", "Add a waypoint"],
+  destino: ["Destino", "Destination", "Destination"], carrera: ["Carrera (rellena la llegada)", "Course (remplit l'arrivée)", "Race (fills the finish)"], via: ["Añadir una marca de paso", "Ajouter une marque de passage", "Add a waypoint"],
   opciones: ["Opciones", "Options", "Options"],
   rapido: ["Rápido (1 h)", "Rapide (1 h)", "Fast (1 h)"], preciso: ["Preciso (30 min)", "Précis (30 min)", "Precise (30 min)"],
   foils: ["Tengo los foils", "J'ai les foils", "I have the foils"],
@@ -767,6 +772,11 @@ function aplicarIdioma() {
 
 /* ---------------- ajustes ---------------- */
 const CAMPOS = ["lat", "lon", "latLl", "lonLl", "latVia", "lonVia"];
+// llegadas de las carreras (Miami Run: salida Pointe-à-Pitre 16 06 00 N 061 28 48 W, sin puertas intermedias)
+const CARRERAS = {
+  miami: { latLl: "25 45 54 N", lonLl: "080 06 00 W" },
+  rhum: { latLl: "16 12 N", lonLl: "061 32 W" },
+};
 function guardarAjustes() {
   const chips = [...document.querySelectorAll("#misVelas input")];
   const a = { idioma, vela: $("vela").value, velas: chips.length ? chips.filter(c => c.checked).map(c => c.value) : leer("vr_ajustes", {}).velas };
@@ -774,7 +784,7 @@ function guardarAjustes() {
   a.amura = document.querySelector("input[name=amura]:checked").value;
   a.paso = document.querySelector("input[name=paso]:checked").value;
   a.foils = $("foils").checked; a.demo = $("demo").checked;
-  a.twaActual = $("twaActual").value;
+  a.twaActual = $("twaActual").value; a.carrera = $("carrera").value;
   a.winch = $("winch").checked; a.energia = $("energia").value; a.puntos = $("puntos").value; a.horizonte = $("horizonte").value;
   guardar("vr_ajustes", a);
 }
@@ -788,7 +798,7 @@ function cargarAjustes() {
   document.querySelector(`input[name=amura][value="${a.amura}"]`).checked = true;
   document.querySelector(`input[name=paso][value="${a.paso}"]`).checked = true;
   $("foils").checked = a.foils; $("demo").checked = a.demo;
-  $("twaActual").value = a.twaActual || "";
+  $("twaActual").value = a.twaActual || ""; $("carrera").value = a.carrera || "";
   $("winch").checked = a.winch; $("energia").value = a.energia; $("puntos").value = a.puntos; $("horizonte").value = a.horizonte;
   if (a.latVia || a.lonVia) $("detVia").open = true;
 }
@@ -1062,6 +1072,11 @@ $("twaActual").addEventListener("input", () => {
 ["puntos", "horizonte"].forEach(id => $(id).addEventListener("change", () => { guardarAjustes(); if (ultimo) pintarResultado(ultimo); }));
 document.querySelectorAll("input[name=vista]").forEach(x => x.addEventListener("change", () => ultimo && pintarResultado(ultimo)));
 ["vela", "foils", "demo", ...CAMPOS].forEach(c => $(c).addEventListener("change", guardarAjustes));
+$("carrera").addEventListener("change", e => {
+  const c = CARRERAS[e.target.value]; if (!c) return;
+  $("latLl").value = c.latLl; $("lonLl").value = c.lonLl; $("latVia").value = ""; $("lonVia").value = "";
+  guardarAjustes();
+});
 document.querySelectorAll("input[name=amura],input[name=paso]").forEach(x => x.addEventListener("change", guardarAjustes));
 $("importar").addEventListener("change", async e => {
   const nuevas = [];
