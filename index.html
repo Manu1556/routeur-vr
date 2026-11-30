@@ -114,6 +114,12 @@ ol.clave .detalle{font-size:14px;color:var(--tinta2)}
 .vacio{color:var(--tinta2);font-size:15px;padding:6px 0}
 #comparar{width:100%;min-height:44px;margin-top:8px;border:1px solid var(--tinta);border-radius:var(--radio);background:transparent;color:var(--tinta);font:600 17px/1 var(--num);cursor:pointer}
 #comparar:disabled{opacity:.5}
+.probar{margin-top:8px}
+#probar{width:100%;min-height:44px;margin-top:6px;border:1px solid var(--tinta);border-radius:var(--radio);background:transparent;color:var(--tinta);font:600 17px/1 var(--num);cursor:pointer}
+#probar:disabled{opacity:.5}
+#prueba{margin-top:18px;background:var(--superficie);border:1px solid var(--linea);border-radius:14px;padding:14px 16px}
+#prueba p{margin:4px 0;font-size:15px}
+#prueba .veredicto{font:700 18px/1.3 var(--num);margin-top:8px}
 #comparacion{display:none;margin-top:18px;background:var(--superficie);border:1px solid var(--linea);border-radius:14px;padding:14px 16px}
 #comparacion table{width:100%;border-collapse:collapse;font-size:15px}
 #comparacion td{padding:8px 4px;border-bottom:1px solid var(--linea)}
@@ -154,22 +160,19 @@ ol.clave .detalle{font-size:14px;color:var(--tinta2)}
 
   <fieldset>
     <legend data-t="destino"></legend>
-    <label class="campo"><span data-t="carrera"></span><select id="carrera" class="campo">
-      <option value="">—</option>
-      <option value="miami">Grand Tack Offshore : Miami Run</option>
-      <option value="rhum">Route du Rhum 2026</option>
-    </select></label>
+    <label class="campo"><span data-t="regata"></span><select id="regata" class="campo">
+      <option value="" data-t="regataLibre"></option><option value="miami">Grand Tack Offshore: Miami Run (Class40)</option></select></label>
     <div class="fila">
       <label class="campo"><span data-t="lat"></span><input id="latLl" type="text" autocomplete="off"></label>
       <label class="campo"><span data-t="lon"></span><input id="lonLl" type="text" autocomplete="off"></label>
     </div>
     <details id="detVia">
       <summary data-t="via"></summary>
-      <div class="fila">
-        <label class="campo"><span data-t="lat"></span><input id="latVia" type="text" autocomplete="off"></label>
-        <label class="campo"><span data-t="lon"></span><input id="lonVia" type="text" autocomplete="off"></label>
-      </div>
+      <label class="campo"><span data-t="viasAyuda"></span>
+        <textarea id="vias" class="campo" rows="4" autocomplete="off" placeholder="20 24 N ; 070 00 W" style="min-height:96px;font:inherit"></textarea></label>
     </details>
+    <label class="campo"><span data-t="horaSalida"></span><input id="horaSalida" type="datetime-local" class="campo"></label>
+    <p class="nota" data-t="horaSalidaAyuda"></p>
   </fieldset>
 
   <fieldset>
@@ -197,6 +200,16 @@ ol.clave .detalle{font-size:14px;color:var(--tinta2)}
     </details>
   </fieldset>
 
+  <fieldset class="probar">
+    <legend data-t="probarTit"></legend>
+    <div class="fila" style="margin-top:6px">
+      <select id="pModo" class="campo" style="flex:0 0 78px"><option>TWA</option><option>CAP</option></select>
+      <input id="pValor" class="campo" type="text" inputmode="decimal" value="-70" style="flex:1">
+      <select id="pHoras" class="campo" style="flex:0 0 84px"><option value="1">1 h</option><option value="3">3 h</option><option value="6" selected>6 h</option><option value="12">12 h</option><option value="24">24 h</option></select>
+    </div>
+    <button id="probar" type="button" data-t="probarBtn"></button>
+  </fieldset>
+
   <section id="resultado" aria-live="polite">
     <div class="instrumento">
       <div class="rotulo" data-t="llegadaEst"></div>
@@ -214,6 +227,7 @@ ol.clave .detalle{font-size:14px;color:var(--tinta2)}
     <div id="lista"></div>
   </section>
   <section id="comparacion" aria-live="polite"></section>
+  <section id="prueba" aria-live="polite" style="display:none"></section>
 </main>
 <div class="barra-calcular"><div class="dentro">
   <button id="calcular" type="button" data-t="calcular"></button>
@@ -404,6 +418,32 @@ function tramo(ctx, salida, meta, t0, vela0, amura0) {
         vela: [mejorDatos.vela], v: [mejorDatos.v], tws: [mejorDatos.tws], twd: [mejorDatos.twd], en: [0], t: mejorT });
       return { pasos: reconstruir(hist, 0, mejorT), isos, llegado: true };
     }
+    // 1b) «Probar mi orden»: durante las primeras horas el barco sigue la orden indicada (TWA o CAP fijo)
+    const fz = ctx.forzar;
+    if (fz && t - t0 < fz.horas - 1e-9) {
+      const H = { lat: [], lon: [], padre: [], cap: [], twa: [], vela: [], v: [], tws: [], twd: [], en: [], dm: [], t: t + dt };
+      let tierra = false;
+      for (let i = 0; i < N; i++) {
+        const [tws, twd] = vientos[i];
+        const twa = fz.modo === "TWA" ? fz.valor : n180(twd - fz.valor), cap = fz.modo === "TWA" ? ((twd - fz.valor) % 360 + 360) % 360 : ((fz.valor % 360) + 360) % 360;
+        const [v, s] = velMejor(filas[i], Math.abs(twa), tws);
+        const [pen, eTras] = penal(P.vela[i], s, P.amura[i], Math.sign(twa), tws, P.en[i]);
+        const d = v * Math.max(dt - pen, 0);
+        const [nla, nlo] = avanzar(P.lat[i], P.lon[i], cap, d), [mla, mlo] = avanzar(P.lat[i], P.lon[i], cap, d / 2);
+        if (enTierra(nla, nlo) || enTierra(mla, mlo)) { tierra = true; break; }
+        const cambia = P.amura[i] !== 0 && P.amura[i] !== Math.sign(twa);
+        H.lat.push(nla); H.lon.push(nlo); H.padre.push(i); H.cap.push(cap); H.twa.push(twa); H.vela.push(s); H.v.push(v);
+        H.tws.push(tws); H.twd.push(twd); H.en.push(recup(eTras, tws)); H.dm.push(cambia ? 0 : P.dm[i] + dt);
+      }
+      if (tierra) { ctx.forzar = null; postMessage({ tipo: "aviso", texto: "tierra" }); }
+      else {
+        hist.push(H);
+        P = { lat: H.lat, lon: H.lon, vela: H.vela, amura: H.twa.map(Math.sign), en: H.en, dm: H.dm };
+        t += dt; paso++;
+        postMessage({ tipo: "prog", horas: t - t0, avance: 0 });
+        continue;
+      }
+    }
     // 2) expandir (cálculos rápidos: avance en plano local, sin trigonometría por candidato)
     const cap0 = N * nA * 2;
     const C = { lat: new Float64Array(cap0), lon: new Float64Array(cap0), padre: new Int32Array(cap0),
@@ -541,6 +581,7 @@ onmessage = function (e) {
     let todos = [], isos = [], t = t0, v0 = vela0, a0 = amura0, ultimo = null, llegado = true;
     for (let k = 0; k < puntos.length - 1; k++) {
       postMessage({ tipo: "tramo", k: k + 1, n: puntos.length - 1 });
+      ctx.forzar = k === 0 ? cfg.forzar || null : null;
       const r = tramo(ctx, puntos[k], puntos[k + 1], t, v0, a0);
       isos = isos.concat(r.isos);
       const movs = r.pasos.filter(p => !p.fin);
@@ -570,7 +611,7 @@ const T = {
   vela: ["Vela actual", "Voile actuelle", "Current sail"], nose: ["No sé", "Je ne sais pas", "Don't know"],
   amura: ["Amura (de dónde viene el viento)", "Amure (d'où vient le vent)", "Tack (wind side)"],
   estribor: ["Estribor +", "Tribord +", "Starboard +"], babor: ["Babor −", "Bâbord −", "Port −"],
-  destino: ["Destino", "Destination", "Destination"], carrera: ["Carrera (rellena la llegada)", "Course (remplit l'arrivée)", "Race (fills the finish)"], via: ["Añadir una marca de paso", "Ajouter une marque de passage", "Add a waypoint"],
+  destino: ["Destino", "Destination", "Destination"], via: ["Marcas de paso", "Marques de passage", "Waypoints"],
   opciones: ["Opciones", "Options", "Options"],
   rapido: ["Rápido (1 h)", "Rapide (1 h)", "Fast (1 h)"], preciso: ["Preciso (30 min)", "Précis (30 min)", "Precise (30 min)"],
   foils: ["Tengo los foils", "J'ai les foils", "I have the foils"],
@@ -627,6 +668,21 @@ const T = {
   clave: ["Programa: {n} órdenes en {h} h", "Programme : {n} ordres sur {h} h", "Program: {n} orders over {h} h"],
   twaActual: ["TWA actual (opcional, + estribor / − babor)", "TWA actuel (optionnel, + tribord / − bâbord)", "Current TWA (optional, + starboard / − port)"],
   ahoraTwa: ["ahora {a}", "actuel {a}", "now {a}"],
+  probarTit: ["🧪 Probar mi orden", "🧪 Tester mon ordre", "🧪 Test my order"],
+  probarBtn: ["Probar esta orden", "Tester cet ordre", "Test this order"],
+  pruebaCalc: ["Calculando: {k}/2…", "Calcul : {k}/2…", "Computing: {k}/2…"],
+  pruebaTit: ["{o} durante {h} h, luego ruta óptima", "{o} pendant {h} h, puis route optimale", "{o} for {h} h, then optimal route"],
+  pruebaOpt: ["Ruta óptima: llegada {e} (media {v} nudos)", "Route optimale : arrivée {e} (moyenne {v} nds)", "Optimal route: arrival {e} (average {v} kn)"],
+  pruebaTuya: ["Con tu orden: llegada {e} (media {v} nudos)", "Avec ton ordre : arrivée {e} (moyenne {v} nds)", "With your order: arrival {e} (average {v} kn)"],
+  pruebaPeor: ["Tu orden es peor: llegas {d} más tarde.", "Ton ordre est moins bon : tu arrives {d} plus tard.", "Your order is worse: you arrive {d} later."],
+  pruebaMejor: ["Tu orden es mejor: llegas {d} antes (con esta meteo).", "Ton ordre est meilleur : tu arrives {d} plus tôt (avec cette météo).", "Your order is better: you arrive {d} earlier (with this weather)."],
+  pruebaIgual: ["Prácticamente igual (menos de 15 min).", "Pratiquement pareil (moins de 15 min).", "Practically the same (under 15 min)."],
+  pruebaTierra: ["Tu orden llevaría el barco a tierra: se deja de seguir en ese momento.", "Ton ordre mènerait le bateau à terre : on arrête de le suivre à ce moment-là.", "Your order would run aground: it stops being followed at that point."],
+  pruebaValor: ["Escribe un valor: TWA entre −180 y 180, o CAP entre 0 y 359.", "Écris une valeur : TWA entre −180 et 180, ou CAP entre 0 et 359.", "Enter a value: TWA between −180 and 180, or heading between 0 and 359."],
+  regata: ["Regata", "Course", "Race"], regataLibre: ["Libre (mis datos)", "Libre (mes données)", "Free (my data)"],
+  viasAyuda: ["Una marca por línea, en orden: latitud ; longitud. Las que ya has pasado se saltan solas.", "Une marque par ligne, dans l'ordre : latitude ; longitude. Celles déjà passées sont ignorées.", "One mark per line, in order: latitude ; longitude. Marks already passed are skipped."],
+  horaSalida: ["Hora de salida (opcional)", "Heure de départ (optionnel)", "Start time (optional)"],
+  horaSalidaAyuda: ["Antes de la salida, la ruta se calcula desde esa hora. Vacío o pasada = ahora.", "Avant le départ, la route est calculée à partir de cette heure. Vide ou passée = maintenant.", "Before the start, the route is computed from that time. Empty or past = now."],
   energia: ["Energía actual (%)", "Énergie actuelle (%)", "Current energy (%)"],
   winch: ["Tengo los Winchs Pro", "J'ai les Winchs Pro", "I have the Winchs Pro"],
   puntosProg: ["Puntos a programar", "Points à programmer", "Points to program"],
@@ -771,11 +827,11 @@ function aplicarIdioma() {
 }
 
 /* ---------------- ajustes ---------------- */
-const CAMPOS = ["lat", "lon", "latLl", "lonLl", "latVia", "lonVia"];
-// llegadas de las carreras (Miami Run: salida Pointe-à-Pitre 16 06 00 N 061 28 48 W, sin puertas intermedias)
-const CARRERAS = {
-  miami: { latLl: "25 45 54 N", lonLl: "080 06 00 W" },
-  rhum: { latLl: "16 12 N", lonLl: "061 32 W" },
+const CAMPOS = ["lat", "lon", "latLl", "lonLl", "vias", "horaSalida", "regata"];
+// Recorridos conocidos. Marcas aproximadas a partir de la descripción oficial: compruébalas con el mapa del juego.
+const REGATAS = {
+  miami: { salida: ["16 07 N", "061 30 W"], llegada: ["25 46 N", "080 06 W"], hora: "2026-11-30T19:00",
+    vias: "20 24 N ; 070 00 W\n25 45 N ; 076 51 W\n26 03 N ; 078 21 W" }
 };
 function guardarAjustes() {
   const chips = [...document.querySelectorAll("#misVelas input")];
@@ -784,23 +840,24 @@ function guardarAjustes() {
   a.amura = document.querySelector("input[name=amura]:checked").value;
   a.paso = document.querySelector("input[name=paso]:checked").value;
   a.foils = $("foils").checked; a.demo = $("demo").checked;
-  a.twaActual = $("twaActual").value; a.carrera = $("carrera").value;
+  a.twaActual = $("twaActual").value;
   a.winch = $("winch").checked; a.energia = $("energia").value; a.puntos = $("puntos").value; a.horizonte = $("horizonte").value;
   guardar("vr_ajustes", a);
 }
 function cargarAjustes() {
   const nav = (navigator.language || "es").slice(0, 2);
   const a = Object.assign({ idioma: ["es", "fr", "en"].includes(nav) ? nav : "es", lat: "43 37 53 N", lon: "032 13 34 W",
-    latLl: "16 12 N", lonLl: "061 32 W", latVia: "", lonVia: "", amura: "0", paso: "1", foils: false, demo: false,
+    latLl: "16 12 N", lonLl: "061 32 W", vias: "", horaSalida: "", regata: "", amura: "0", paso: "1", foils: false, demo: false,
     winch: false, energia: "100", puntos: "9", horizonte: "24" }, leer("vr_ajustes", {}));
   idioma = a.idioma; $("idioma").value = idioma;
   CAMPOS.forEach(c => $(c).value = a[c] || "");
   document.querySelector(`input[name=amura][value="${a.amura}"]`).checked = true;
   document.querySelector(`input[name=paso][value="${a.paso}"]`).checked = true;
   $("foils").checked = a.foils; $("demo").checked = a.demo;
-  $("twaActual").value = a.twaActual || ""; $("carrera").value = a.carrera || "";
+  $("twaActual").value = a.twaActual || "";
   $("winch").checked = a.winch; $("energia").value = a.energia; $("puntos").value = a.puntos; $("horizonte").value = a.horizonte;
-  if (a.latVia || a.lonVia) $("detVia").open = true;
+  if (!a.vias && (a.latVia || a.lonVia)) $("vias").value = `${a.latVia || ""} ; ${a.lonVia || ""}`;
+  if ($("vias").value.trim()) $("detVia").open = true;
 }
 
 /* ---------------- cálculo ---------------- */
@@ -821,12 +878,20 @@ async function preparar() {
     if (lo === null) throw new Error(t("errCoord", { x: $(b).value }));
     return [la, lo];
   };
-  const puntos = [leerPunto("lat", "lon")];
-  if ($("latVia").value.trim() || $("lonVia").value.trim()) puntos.push(leerPunto("latVia", "lonVia"));
-  puntos.push(leerPunto("latLl", "lonLl"));
+  const salida = leerPunto("lat", "lon"), llegada = leerPunto("latLl", "lonLl");
+  let vias = $("vias").value.split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+    const [a, b] = l.split(/[;\t]/), la = coord(a || ""), lo = coord(b || "");
+    if (la === null || lo === null) throw new Error(t("errCoord", { x: l }));
+    return [la, lo];
+  });
+  // marcas ya pasadas: si una marca está más lejos de la llegada que el barco, se salta
+  const dmn = (p, q) => { const r = Math.PI / 180, a = Math.sin((q[0] - p[0]) * r / 2) ** 2 + Math.cos(p[0] * r) * Math.cos(q[0] * r) * Math.sin((q[1] - p[1]) * r / 2) ** 2; return 6880.13 * Math.asin(Math.sqrt(a)); };
+  while (vias.length && dmn(vias[0], llegada) > dmn(salida, llegada) - 5) vias.shift();
+  const puntos = [salida, ...vias, llegada];
   if (!velasMias().length) throw new Error(t("errSinVelas"));
   guardarAjustes();
-  const demo = $("demo").checked, t0 = Math.floor(Date.now() / 6e4) / 60;
+  const hs = $("horaSalida").value ? new Date($("horaSalida").value).getTime() : NaN;   // hora local del móvil
+  const demo = $("demo").checked, t0 = Math.floor(Math.max(Date.now(), isFinite(hs) ? hs : 0) / 6e4) / 60;
   const [w, ti] = await Promise.all([demo ? Promise.resolve(null) : meteo(puntos, $("forzar").checked), tierra()]);
   $("forzar").checked = false;
   const cfg = { paso: Number(document.querySelector("input[name=paso]:checked").value), maxHoras: 360, pasoTwa: 2, twaMin: 33,
@@ -842,7 +907,7 @@ function ejecutar(prep, pol, cfg, alProgreso) {
     worker = crearWorker();
     worker.onmessage = e => {
       const m = e.data;
-      if (m.tipo === "prog" || m.tipo === "tramo") alProgreso(m);
+      if (m.tipo === "prog" || m.tipo === "tramo" || m.tipo === "aviso") alProgreso(m);
       else if (m.tipo === "fin") ok(m);
       else if (m.tipo === "error") mal(new Error(m.mensaje));
     };
@@ -851,7 +916,7 @@ function ejecutar(prep, pol, cfg, alProgreso) {
     worker.postMessage({ polares: pol, viento: prep.w, tierra: prep.ti, puntos: prep.puntos, t0: prep.t0, cfg, vela0: v, amura0: prep.amura0 });
   });
 }
-function bloquear(si) { $("calcular").disabled = si; $("comparar").disabled = si; $("calcular").textContent = si ? t("calculando") : t("calcular"); }
+function bloquear(si) { $("calcular").disabled = si; $("comparar").disabled = si; $("probar").disabled = si; $("calcular").textContent = si ? t("calculando") : t("calcular"); }
 function errorTexto(e) {
   return String(e.message).startsWith("HTTP") || e instanceof TypeError ? t("meteoError", { e: e.message }) : String(e.message).split("\n")[0];
 }
@@ -871,6 +936,37 @@ async function calcular() {
 function fmtDur(h) {
   const m = Math.round(Math.abs(h) * 60), d = Math.floor(m / 1440), hh = Math.floor(m % 1440 / 60), mm = m % 60;
   return (d ? d + " " + t("dias") + " " : "") + (d || hh ? hh + " h " : "") + (d ? "" : String(mm).padStart(d || hh ? 2 : 1, "0") + " min");
+}
+async function probar() {
+  const modo = $("pModo").value, valor = Number($("pValor").value.trim().replace("−", "-").replace(",", ".").replace("°", ""));
+  const horas = Number($("pHoras").value);
+  if (!$("pValor").value.trim() || !isFinite(valor) || (modo === "TWA" ? Math.abs(valor) > 180 || valor === 0 : valor < 0 || valor >= 360)) {
+    estado(t("pruebaValor")); return;
+  }
+  bloquear(true);
+  const caja = $("prueba");
+  let tierra = false;
+  try {
+    const prep = await preparar(), pol = velasMias();
+    const media = (r, hasta) => { const f = r.pasos.filter(p => !p.fin && p.t <= hasta + 1e-6); return f.length ? f.reduce((s, p) => s + p.v, 0) / f.length : 0; };
+    const base = await ejecutar(prep, pol, prep.cfg, m => { if (m.tipo === "prog") { progreso(m.avance / 2); estado(t("pruebaCalc", { k: 1 })); } });
+    const mia = await ejecutar(prep, pol, { ...prep.cfg, forzar: { modo, valor, horas } }, m => {
+      if (m.tipo === "aviso") tierra = true;
+      if (m.tipo === "prog") { progreso(0.5 + m.avance / 2); estado(t("pruebaCalc", { k: 2 })); }
+    });
+    const fb = base.pasos.at(-1).t, fm = mia.pasos.at(-1).t, d = fm - fb;
+    const orden = modo === "TWA" ? `TWA ${fTwa(valor)}` : `CAP ${String(Math.round(valor)).padStart(3, "0")}°`;
+    const ver = Math.abs(d) < 0.25 ? t("pruebaIgual") : d > 0 ? t("pruebaPeor", { d: fmtDur(d) }) : t("pruebaMejor", { d: fmtDur(d) });
+    caja.style.display = "block";
+    caja.innerHTML = `<h2 class="sub" style="margin-top:0">${t("pruebaTit", { o: orden, h: horas })}</h2>
+      <p>${t("pruebaOpt", { e: fmtEta(fb), v: media(base, prep.t0 + horas).toFixed(1) })}</p>
+      <p>${t("pruebaTuya", { e: fmtEta(fm), v: media(mia, prep.t0 + horas).toFixed(1) })}</p>
+      ${tierra ? `<p>${t("pruebaTierra")}</p>` : ""}
+      <p class="veredicto" style="color:${d > 0.25 ? "var(--vela)" : "var(--ok)"}">${ver}</p>`;
+    caja.scrollIntoView({ behavior: "smooth", block: "start" });
+    estado(t("listo"));
+  } catch (e) { estado(errorTexto(e)); }
+  finally { progreso(null); bloquear(false); }
 }
 async function comparar() {
   bloquear(true);
@@ -1064,6 +1160,21 @@ aplicarIdioma();
 $("idioma").addEventListener("change", e => { idioma = e.target.value; guardarAjustes(); aplicarIdioma(); });
 $("calcular").addEventListener("click", calcular);
 $("comparar").addEventListener("click", comparar);
+$("probar").addEventListener("click", probar);
+$("regata").addEventListener("change", () => {
+  const r = REGATAS[$("regata").value];
+  if (r) {
+    [$("lat").value, $("lon").value] = r.salida; [$("latLl").value, $("lonLl").value] = r.llegada;
+    $("vias").value = r.vias; $("horaSalida").value = r.hora; $("detVia").open = true;
+  }
+  guardarAjustes();
+});
+// deja siempre sitio bajo el contenido para la barra fija de abajo (así nada queda tapado)
+(() => {
+  const barra = document.querySelector(".barra-calcular"), main = document.querySelector("main");
+  const ajustar = () => { main.style.paddingBottom = (barra.offsetHeight + 24) + "px"; };
+  new ResizeObserver(ajustar).observe(barra); ajustar();
+})();
 // al escribir el TWA, la amura se marca sola
 $("twaActual").addEventListener("input", () => {
   const x = leerTwa();
@@ -1072,11 +1183,6 @@ $("twaActual").addEventListener("input", () => {
 ["puntos", "horizonte"].forEach(id => $(id).addEventListener("change", () => { guardarAjustes(); if (ultimo) pintarResultado(ultimo); }));
 document.querySelectorAll("input[name=vista]").forEach(x => x.addEventListener("change", () => ultimo && pintarResultado(ultimo)));
 ["vela", "foils", "demo", ...CAMPOS].forEach(c => $(c).addEventListener("change", guardarAjustes));
-$("carrera").addEventListener("change", e => {
-  const c = CARRERAS[e.target.value]; if (!c) return;
-  $("latLl").value = c.latLl; $("lonLl").value = c.lonLl; $("latVia").value = ""; $("lonVia").value = "";
-  guardarAjustes();
-});
 document.querySelectorAll("input[name=amura],input[name=paso]").forEach(x => x.addEventListener("change", guardarAjustes));
 $("importar").addEventListener("change", async e => {
   const nuevas = [];
